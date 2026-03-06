@@ -393,74 +393,76 @@ fn run_plotter_mode(
         }
 
         // Read from serial port
-        match port.read(&mut buffer) {
-            Ok(n) => {
-                if n > 0 {
-                    let output = String::from_utf8_lossy(&buffer[..n]);
-                    received.push_str(&output);
+        if let Some(ref mut port) = port {
+            match port.read(&mut buffer) {
+                Ok(n) => {
+                    if n > 0 {
+                        let output = String::from_utf8_lossy(&buffer[..n]);
+                        received.push_str(&output);
 
-                    // Process complete lines
-                    while let Some(line_end) = received.find('\n') {
-                        let line = received.drain(..=line_end).collect::<String>();
-                        let clean_line = line.trim();
+                        // Process complete lines
+                        while let Some(line_end) = received.find('\n') {
+                            let line = received.drain(..=line_end).collect::<String>();
+                            let clean_line = line.trim();
 
-                        // Skip first few lines to avoid garbled data
-                        if lines_discarded < DISCARD_FIRST_LINES {
-                            lines_discarded += 1;
-                            continue;
-                        }
-
-                        // Parse sensor data from the line
-                        let sensor_readings = parse_sensor_data(clean_line);
-                        let has_data = !sensor_readings.is_empty();
-
-                        // Debug: Print what we're parsing (uncomment for debugging)
-                        // if has_data {
-                        //     println!("Parsed: {:?} from line: '{}'", sensor_readings, clean_line);
-                        // }
-
-                        for (sensor_name, value) in sensor_readings {
-                            // Create sensor entry if it doesn't exist
-                            if !sensors.contains_key(sensor_name.as_ref()) {
-                                let color = get_color_for_index(sensors.len());
-                                sensors.insert(
-                                    sensor_name.to_string(),
-                                    SensorData::new(sensor_name.to_string(), color),
-                                );
+                            // Skip first few lines to avoid garbled data
+                            if lines_discarded < DISCARD_FIRST_LINES {
+                                lines_discarded += 1;
+                                continue;
                             }
 
-                            // Add data point to the appropriate sensor
-                            if let Some(sensor) = sensors.get_mut(sensor_name.as_ref()) {
-                                sensor.add_point(x, value, config.plot_points);
+                            // Parse sensor data from the line
+                            let sensor_readings = parse_sensor_data(clean_line);
+                            let has_data = !sensor_readings.is_empty();
 
-                                // Update global bounds
-                                if value < global_y_min {
-                                    global_y_min = value;
+                            // Debug: Print what we're parsing (uncomment for debugging)
+                            // if has_data {
+                            //     println!("Parsed: {:?} from line: '{}'", sensor_readings, clean_line);
+                            // }
+
+                            for (sensor_name, value) in sensor_readings {
+                                // Create sensor entry if it doesn't exist
+                                if !sensors.contains_key(sensor_name.as_ref()) {
+                                    let color = get_color_for_index(sensors.len());
+                                    sensors.insert(
+                                        sensor_name.to_string(),
+                                        SensorData::new(sensor_name.to_string(), color),
+                                    );
                                 }
-                                if value > global_y_max {
-                                    global_y_max = value;
+
+                                // Add data point to the appropriate sensor
+                                if let Some(sensor) = sensors.get_mut(sensor_name.as_ref()) {
+                                    sensor.add_point(x, value, config.plot_points);
+
+                                    // Update global bounds
+                                    if value < global_y_min {
+                                        global_y_min = value;
+                                    }
+                                    if value > global_y_max {
+                                        global_y_max = value;
+                                    }
                                 }
                             }
-                        }
 
-                        // Only increment x if we found some sensor data
-                        if has_data {
-                            x += 1.0;
-                        }
+                            // Only increment x if we found some sensor data
+                            if has_data {
+                                x += 1.0;
+                            }
 
-                        // Log to file if enabled
-                        if let Some(ref mut writer) = log_writer {
-                            writeln!(writer, "RX [{}]: {}", get_timestamp(), clean_line)?;
-                            writer.flush()?;
+                            // Log to file if enabled
+                            if let Some(ref mut writer) = log_writer {
+                                writeln!(writer, "RX [{}]: {}", get_timestamp(), clean_line)?;
+                                writer.flush()?;
+                            }
                         }
                     }
                 }
-            }
-            Err(ref e) if e.kind() == io::ErrorKind::TimedOut => {
-                // Timeout is normal, continue
-            }
-            Err(_e) => {
-                // Handle error silently in plot mode
+                Err(ref e) if e.kind() == io::ErrorKind::TimedOut => {
+                    // Timeout is normal, continue
+                }
+                Err(_e) => {
+                    // Handle error silently in plot mode
+                }
             }
         }
 
